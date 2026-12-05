@@ -59,15 +59,36 @@ struct Catalog {
     sounds: Vec<Sound>,
 }
 
-/// Le catalogue chargé, gardé en mémoire pour retrouver un son par son identifiant.
-struct Store(Mutex<Option<Catalog>>);
+/// Ce que l'application garde du catalogue après l'avoir transmis à l'interface : pour chaque son,
+/// seulement de quoi le retrouver sur le disque ou le télécharger (pas les titres, descriptions ni formes d'onde,
+/// déjà gardés par l'interface : une seule copie en mémoire au lieu de deux).
+struct Entry {
+    code: String,
+    /// Nom du fichier en ligne (ou du son de test fourni avec l'application)
+    file: String,
+    /// Nom du fichier dans le dossier des sons
+    dest: String,
+}
 
+struct Index {
+    test: bool,
+    sounds: HashMap<String, Entry>,
+}
+
+struct Store(Mutex<Option<Index>>);
+
+/// Client HTTP unique, réutilisé par toutes les requêtes (les connexions déjà ouvertes resservent).
 fn http() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(c) = CLIENT.get() {
+        return Ok(c.clone());
+    }
+    let c = reqwest::Client::builder()
         .user_agent(concat!("Onde/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(10))
         .build()
-        .map_err(err)
+        .map_err(err)?;
+    Ok(CLIENT.get_or_init(|| c).clone())
 }
 
 fn err<E: std::fmt::Display>(e: E) -> String {
@@ -229,7 +250,13 @@ async fn get_catalog(app: AppHandle, store: State<'_, Store>) -> Result<Catalog,
             }
         }
     };
-    *store.0.lock().map_err(err)? = Some(catalog.clone());
+    let test = catalog.origin == "test";
+    let sounds = catalog
+        .sounds
+        .iter()
+        .map(|s| (s.id.clone(), Entry { code: s.code.clone(), file: s.file.clone(), dest: if test { file_name(s) } else { s.file.clone() } }))
+        .collect();
+    *store.0.lock().map_err(err)? = Some(Index { test, sounds });
     Ok(catalog)
 }
 
@@ -631,24 +658,24 @@ fn default_library_dir(app: AppHandle) -> Result<String, String> {
 /// Un son déjà présent n'est jamais retéléchargé ni modifié.
 #[tauri::command]
 async fn ensure_local(app: AppHandle, store: State<'_, Store>, id: String) -> Result<String, String> {
-    let (sound, test) = {
+    let (code, file, dest_name, test) = {
         let guard = store.0.lock().map_err(err)?;
-        let catalog = guard.as_ref().ok_or("La bibliothèque n'est pas encore chargée")?;
-        let sound = catalog.sounds.iter().find(|s| s.id == id).cloned().ok_or_else(|| format!("Son inconnu : {id}"))?;
-        (sound, catalog.origin == "test")
+        let index = guard.as_ref().ok_or("La bibliothèque n'est pas encore chargée")?;
+        let e = index.sounds.get(&id).ok_or_else(|| format!("Son inconnu : {id}"))?;
+        (e.code.clone(), e.file.clone(), e.dest.clone(), index.test)
     };
-    let dir = library_root(&app)?.join(&sound.code);
-    let dest = dir.join(if test { file_name(&sound) } else { sound.file.clone() });
+    let dir = library_root(&app)?.join(&code);
+    let dest = dir.join(dest_name);
     if dest.exists() {
         record_use(&app, &dest, false);
         return Ok(dest.to_string_lossy().into_owned());
     }
     fs::create_dir_all(&dir).map_err(err)?;
     if test {
-        let src = resource(&app, &format!("{SAMPLES}/{}", sound.file))?;
+        let src = resource(&app, &format!("{SAMPLES}/{file}"))?;
         fs::copy(&src, &dest).map_err(|e| format!("Copie impossible ({}) : {e}", src.display()))?;
     } else {
-        let url = format!("{CDN}/sons/{}", sound.file.replace(' ', "%20"));
+        let url = format!("{CDN}/sons/{}", file.replace(' ', "%20"));
         let bytes = http()?
             .get(&url)
             .timeout(Duration::from_secs(300))
@@ -829,14 +856,13 @@ fn set_cleanup_days(app: AppHandle, days: u32) -> Result<(), String> {
 #[tauri::command]
 fn local_sounds(app: AppHandle, store: State<'_, Store>) -> Result<Vec<String>, String> {
     let guard = store.0.lock().map_err(err)?;
-    let Some(catalog) = guard.as_ref() else { return Ok(vec![]) };
+    let Some(index) = guard.as_ref() else { return Ok(vec![]) };
     let root = library_root(&app)?;
-    let test = catalog.origin == "test";
-    Ok(catalog
+    Ok(index
         .sounds
         .iter()
-        .filter(|s| root.join(&s.code).join(if test { file_name(s) } else { s.file.clone() }).is_file())
-        .map(|s| s.id.clone())
+        .filter(|(_, e)| root.join(&e.code).join(&e.dest).is_file())
+        .map(|(id, _)| id.clone())
         .collect())
 }
 

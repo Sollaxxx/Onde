@@ -104,22 +104,33 @@ function sortSounds(l: Sound[]): Sound[] {
   return l.sort((a, b) => collate(key.get(a)!, key.get(b)!));
 }
 
+// Forme d'onde : un seul tracé par son (et non une barre = un élément), calculé une fois puis gardé.
+// Avec 150 lignes affichées, la page passe d'environ 15 000 éléments à quelques centaines.
+const waveCache = new WeakMap<number[], Map<string, string>>();
 function waveSvg(peaks: number[], bars: number, cls = ""): string {
+  let byKey = waveCache.get(peaks);
+  if (!byKey) { byKey = new Map(); waveCache.set(peaks, byKey); }
+  const key = `${bars}|${cls}`;
+  const hit = byKey.get(key);
+  if (hit) return hit;
   const step = peaks.length / bars;
-  let rects = "";
+  let d = "";
   for (let i = 0; i < bars; i++) {
-    const slice = peaks.slice(Math.floor(i * step), Math.max(Math.floor((i + 1) * step), Math.floor(i * step) + 1));
-    const p = Math.max(0.04, Math.max(...slice));
-    const h = (p * 20).toFixed(2);
-    rects += `<rect x="${(i + 0.2).toFixed(1)}" y="${((20 - +h) / 2).toFixed(2)}" width="0.6" height="${h}" fill="currentColor"/>`;
+    let p = 0.04;
+    const end = Math.max(Math.floor((i + 1) * step), Math.floor(i * step) + 1);
+    for (let j = Math.floor(i * step); j < end && j < peaks.length; j++) if (peaks[j] > p) p = peaks[j];
+    const h = p * 20;
+    d += `M${(i + 0.2).toFixed(1)} ${((20 - h) / 2).toFixed(2)}h0.6v${h.toFixed(2)}h-0.6z`;
   }
-  return `<svg class="${cls}" viewBox="0 0 ${bars} 20" preserveAspectRatio="none" aria-hidden="true">${rects}</svg>`;
+  const svg = `<svg class="${cls}" viewBox="0 0 ${bars} 20" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" fill="currentColor"/></svg>`;
+  byKey.set(key, svg);
+  return svg;
 }
 
 const ICON = {
   play: `<svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5v9l7.5-4.5z" fill="currentColor"/></svg>`,
   pause: `<svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true" fill="currentColor"><rect x="3" y="2" width="3" height="10"/><rect x="8" y="2" width="3" height="10"/></svg>`,
-  grip: `<svg width="12" height="14" viewBox="0 0 12 14" aria-hidden="true" fill="currentColor"><rect x="1" y="1" width="3" height="3"/><rect x="8" y="1" width="3" height="3"/><rect x="1" y="5.5" width="3" height="3"/><rect x="8" y="5.5" width="3" height="3"/><rect x="1" y="10" width="3" height="3"/><rect x="8" y="10" width="3" height="3"/></svg>`,
+  grip: `<svg width="12" height="14" viewBox="0 0 12 14" aria-hidden="true" fill="currentColor"><path d="M1 1h3v3H1zM8 1h3v3H8zM1 5.5h3v3H1zM8 5.5h3v3H8zM1 10h3v3H1zM8 10h3v3H8z"/></svg>`,
   star: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3l2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 16.9 6.4 20l1.3-6.2L3 9.5l6.3-.7z"/></svg>`,
   starOn: `<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3l2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 16.9 6.4 20l1.3-6.2L3 9.5l6.3-.7z"/></svg>`,
   search: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>`,
@@ -737,6 +748,25 @@ function minibar(s: Sound): string {
   </div>`;
 }
 
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Sélectionne un son en ne mettant à jour que la ligne et le panneau de droite (pas toute la fenêtre). */
+function select(id: string): void {
+  if (state.selId === id) return;
+  state.selId = id;
+  state.plMenu = false;
+  state.eqDelete = null;
+  const s = byId(id);
+  const panel = document.querySelector(".body > .detail");
+  if (!s || state.screen !== "biblio" || !panel) { render(); return; }
+  document.querySelectorAll('.list .row[aria-selected="true"]').forEach((r) => r.setAttribute("aria-selected", "false"));
+  document.querySelector(`.list .row[data-id="${CSS.escape(id)}"]`)?.setAttribute("aria-selected", "true");
+  panel.outerHTML = detail(s);
+  const mini = document.querySelector(".minibar");
+  if (mini) mini.outerHTML = minibar(s);
+  syncProgress();
+}
+
 // ---------- Lecture ----------
 const inflight = new Map<string, Promise<string>>();
 
@@ -831,7 +861,13 @@ window.addEventListener("online", async () => {
   if (!state.offline) toast(t("Connexion retrouvée : toute la bibliothèque est disponible."));
   render();
 });
-(function loop() { if (!audio.paused) syncProgress(); requestAnimationFrame(loop); })();
+// Avancée de la tête de lecture : la boucle ne tourne que pendant la lecture (rien à l'arrêt).
+let progressFrame = 0;
+function progressLoop(): void {
+  syncProgress();
+  progressFrame = audio.paused ? 0 : requestAnimationFrame(progressLoop);
+}
+audio.addEventListener("play", () => { if (!progressFrame) progressFrame = requestAnimationFrame(progressLoop); });
 
 // ---------- Glisser-déposer vers le logiciel de montage ----------
 let pending: { id: string; x: number; y: number } | null = null;
@@ -1003,7 +1039,7 @@ root.addEventListener("click", async (e) => {
       return;
     }
   }
-  if (rowEl && !dragging) { state.selId = rowEl.dataset.id!; render(); }
+  if (rowEl && !dragging) select(rowEl.dataset.id!);
 });
 
 root.addEventListener("dblclick", (e) => {
@@ -1013,7 +1049,12 @@ root.addEventListener("dblclick", (e) => {
 
 root.addEventListener("input", (e) => {
   const el = e.target as HTMLInputElement;
-  if (el.id === "q") { state.query = el.value; state.limit = 150; render(); }
+  if (el.id === "q") {
+    state.query = el.value;
+    state.limit = 150;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(render, 90);
+  }
   if (el.id === "eqpl-name") renameTeamPlaylist(el.value);
   if (el.id === "pl-name") { const p = playlistOf(state.playlistId); if (p) { p.name = el.value; savePlaylists(); const nav = document.querySelector(`.side [data-pl="${p.id}"] span`); if (nav) nav.lastChild!.textContent = el.value; } }
   if (el.id?.startsWith("cb-")) contrib.input(el);
@@ -1311,7 +1352,7 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
     const next = list[Math.max(0, Math.min(list.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))];
-    if (next) { state.selId = next.id; render(); document.querySelector(`.row[data-id="${next.id}"]`)?.scrollIntoView({ block: "nearest" }); }
+    if (next) { select(next.id); document.querySelector(`.row[data-id="${next.id}"]`)?.scrollIntoView({ block: "nearest" }); }
   } else if (e.key === " " || e.key === "Enter") {
     e.preventDefault();
     if (state.selId) void togglePlay(state.selId);
