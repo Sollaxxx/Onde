@@ -224,6 +224,11 @@ export async function teamFile(teamName: string, id: string, fileName: string, u
   return inTauri ? invoke<string>("team_file", { teamName, id, fileName, url }) : "";
 }
 
+/** Signal d'utilisation anonyme (identifiant aléatoire de l'installation, version, système, langue). */
+export async function sendStats(id: string): Promise<void> {
+  if (inTauri) await invoke("send_stats", { id, lang: getLang() });
+}
+
 /** Les comptes (Onde Équipe) sont-ils ouverts côté serveur ? Dans un navigateur de test : toujours. */
 export async function accountsOpen(): Promise<boolean> {
   if (inTauri) return invoke<boolean>("accounts_open").catch(() => false);

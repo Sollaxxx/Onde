@@ -49,6 +49,25 @@ td select{width:auto}
 .inline{display:flex;flex-wrap:wrap;gap:8px}
 .inline input{flex:1 1 220px;width:auto}
 .inline select{width:auto}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.tile{border:1px solid var(--line-strong);background:var(--surface);padding:14px 16px;display:grid;gap:2px}
+.tile b{font:800 34px/1.05 "Funnel Display",sans-serif;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.tile span{font-size:13px;color:var(--muted)}
+.chart{position:relative;margin-top:10px}
+.chart svg{display:block;width:100%;height:180px;overflow:visible}
+.chart .bar{fill:var(--blue)}
+.chart .bar.on{fill:var(--ink)}
+.chart .grid line{stroke:var(--line);stroke-width:1}
+.chart .axis text{fill:var(--muted);font:500 10px "Martian Mono",monospace}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:12.5px;padding:6px 9px;white-space:nowrap;transform:translate(-50%,-110%);display:none}
+.splits{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px;margin-top:18px}
+.split h3{margin:0 0 8px;font:500 11px/1.4 "Martian Mono",monospace;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.split .r{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;font-size:13.5px;margin-bottom:8px}
+.split .r i{grid-column:1/-1;display:block;height:6px;background:var(--line)}
+.split .r i s{display:block;height:100%;background:var(--blue);text-decoration:none}
+.split .r em{font-style:normal;color:var(--ink-2);font-variant-numeric:tabular-nums}
+details.data{margin-top:12px;font-size:13px}
+details.data table{max-width:420px}
 </style>
 </head>
 <body>
@@ -57,6 +76,15 @@ td select{width:auto}
     <div><p class="mono">Onde · administration</p><h1>Équipes</h1><p class="state" id="stats">Chargement…</p></div>
   </div>
   <p class="help">Onde Équipe est sur demande : quand un studio vous écrit, créez son équipe ici avec son forfait. Le propriétaire reçoit une invitation par e-mail, se connecte dans Onde (Réglages → Compte) avec cette adresse, puis invite lui-même ses membres, dans la limite des places. L'essai gratuit dure 30 jours par défaut ; passez l'équipe en « Actif » quand elle paie.</p>
+
+  <section class="card" id="usage" aria-labelledby="usage-title">
+    <h2 id="usage-title" style="margin-bottom:4px">Utilisation de l'application</h2>
+    <p class="state" style="margin:0 0 14px">Personnes qui ont ouvert Onde (compteur anonyme, une fois par jour, à partir de la version 0.5.1).</p>
+    <div class="tiles" id="tiles"><p class="state">Chargement…</p></div>
+    <div class="chart" id="chart"></div>
+    <details class="data"><summary>Voir les chiffres jour par jour</summary><div id="table"></div></details>
+    <div class="splits" id="splits"></div>
+  </section>
 
   <form class="card" id="create">
     <h2 style="margin-bottom:14px">Nouvelle équipe</h2>
@@ -191,6 +219,64 @@ td select{width:auto}
   });
 
   load();
+
+  // ---------- Utilisation (statistiques anonymes) ----------
+  var nf = function(n){ return Number(n || 0).toLocaleString("fr-FR"); };
+  var shortDay = function(d){ return new Date(d + "T12:00:00Z").toLocaleDateString("fr-FR", { day: "numeric", month: "short" }); };
+
+  function tiles(s, downloads){
+    var t = [[s.today, "aujourd'hui"], [s.last7, "sur les 7 derniers jours"], [s.last30, "sur les 30 derniers jours"], [s.newLast7, "nouvelles installations cette semaine"], [s.total, "installations comptées en tout"]];
+    if (downloads != null) t.push([downloads, "téléchargements (GitHub, mises à jour comprises)"]);
+    $("tiles").innerHTML = t.map(function(x){ return '<div class="tile"><b>' + nf(x[0]) + '</b><span>' + x[1] + '</span></div>'; }).join("");
+  }
+
+  function chart(series){
+    var W = 1000, H = 180, top = 10, bottom = 22, left = 34, n = series.length;
+    var max = Math.max(4, Math.max.apply(null, series.map(function(d){ return d.actives; })));
+    var step = Math.pow(10, Math.floor(Math.log10(max))); var nice = Math.ceil(max / step) * step; if (nice / step > 5) step *= 2; max = Math.ceil(max / step) * step;
+    var y = function(v){ return top + (H - top - bottom) * (1 - v / max); };
+    var bw = (W - left) / n, gap = Math.max(2, bw * 0.25);
+    var grid = "", axis = "";
+    for (var v = 0; v <= max; v += step) { grid += '<line x1="' + left + '" x2="' + W + '" y1="' + y(v) + '" y2="' + y(v) + '"/>'; axis += '<text x="' + (left - 6) + '" y="' + (y(v) + 3) + '" text-anchor="end">' + v + '</text>'; }
+    var bars = series.map(function(d, i){
+      var x = left + i * bw + gap / 2, h = Math.max(0, y(0) - y(d.actives)), w = bw - gap, r = Math.min(4, w / 2, h);
+      var path = h ? 'M' + x + ',' + y(0) + 'V' + (y(d.actives) + r) + 'q0,-' + r + ' ' + r + ',-' + r + 'H' + (x + w - r) + 'q' + r + ',0 ' + r + ',' + r + 'V' + y(0) + 'Z' : '';
+      return '<g data-i="' + i + '"><rect x="' + (left + i * bw) + '" y="' + top + '" width="' + bw + '" height="' + (H - top - bottom) + '" fill="transparent"/>' + (path ? '<path class="bar" d="' + path + '"/>' : '') + '</g>';
+    }).join("");
+    var labels = series.map(function(d, i){ return (i % 5 === 0 || i === n - 1) ? '<text x="' + (left + i * bw + bw / 2) + '" y="' + (H - 6) + '" text-anchor="middle">' + shortDay(d.day) + '</text>' : ''; }).join("");
+    $("chart").innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="Personnes actives par jour, 30 derniers jours"><g class="grid">' + grid + '</g><g class="axis">' + axis + labels + '</g>' + bars + '</svg><div class="tip" id="tip"></div>';
+    var svg = $("chart").querySelector("svg"), tip = $("tip");
+    svg.addEventListener("mousemove", function(e){
+      var g = e.target.closest("[data-i]"); svg.querySelectorAll(".bar.on").forEach(function(b){ b.classList.remove("on"); });
+      if (!g) { tip.style.display = "none"; return; }
+      var d = series[+g.getAttribute("data-i")], b = g.querySelector(".bar"); if (b) b.classList.add("on");
+      var box = $("chart").getBoundingClientRect();
+      tip.innerHTML = "<b>" + shortDay(d.day) + "</b> · " + nf(d.actives) + " personne" + (d.actives > 1 ? "s" : "") + (d.news ? " · " + d.news + " nouvelle" + (d.news > 1 ? "s" : "") : "");
+      tip.style.left = (e.clientX - box.left) + "px"; tip.style.top = (e.clientY - box.top) + "px"; tip.style.display = "block";
+    });
+    svg.addEventListener("mouseleave", function(){ tip.style.display = "none"; svg.querySelectorAll(".bar.on").forEach(function(b){ b.classList.remove("on"); }); });
+    $("table").innerHTML = '<div class="tablewrap"><table><tr><th>Jour</th><th>Personnes</th><th>Nouvelles</th></tr>' + series.slice().reverse().map(function(d){ return '<tr><td>' + shortDay(d.day) + '</td><td>' + d.actives + '</td><td>' + d.news + '</td></tr>'; }).join("") + '</table></div>';
+  }
+
+  function splits(s){
+    var block = function(title, rows, label){
+      var total = rows.reduce(function(n, r){ return n + r.n; }, 0) || 1;
+      return '<div class="split"><h3>' + title + '</h3>' + (rows.length ? rows.slice(0, 6).map(function(r){
+        return '<div class="r"><span>' + esc(label(r.key)) + '</span><em>' + nf(r.n) + ' · ' + Math.round(r.n / total * 100) + ' %</em><i><s style="width:' + (r.n / total * 100).toFixed(1) + '%"></s></i></div>';
+      }).join("") : '<p class="state">Pas encore de données.</p>') + '</div>';
+    };
+    var langs = { fr: "Français", en: "Anglais", autre: "Autre" };
+    $("splits").innerHTML = block("Versions (30 jours)", s.versions, function(k){ return "Onde " + k; }) + block("Systèmes", s.systems, function(k){ return k; }) + block("Langue de l'interface", s.languages, function(k){ return langs[k] || k; });
+  }
+
+  Promise.all([
+    api("stats"),
+    fetch("https://api.github.com/repos/Sollaxxx/Onde/releases?per_page=100").then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; }),
+  ]).then(function(res){
+    var s = res[0].stats, rel = res[1], downloads = null;
+    if (Array.isArray(rel)) downloads = rel.reduce(function(n, x){ return n + x.assets.filter(function(a){ return /\.(exe|dmg)$/.test(a.name); }).reduce(function(m, a){ return m + a.download_count; }, 0); }, 0);
+    tiles(s, downloads); chart(s.series); splits(s);
+  }).catch(function(e){ $("tiles").innerHTML = '<p class="state err">' + esc(e.message) + '</p>'; });
 })();
 </script>
 </body>
