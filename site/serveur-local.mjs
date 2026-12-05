@@ -9,6 +9,8 @@ import * as compte from "./functions/api/compte/[[chemin]].js";
 import * as equipe from "./functions/api/equipe/[[chemin]].js";
 import * as admin from "./functions/api/admin/[[chemin]].js";
 import * as fichier from "./functions/api/fichier-equipe/[[chemin]].js";
+import * as stats from "./functions/api/stats.js";
+import { daysAgo, ensureStatsTables } from "./lib/stats.js";
 import { checkAdmin } from "./lib/onde.js";
 
 const sqlite = new DatabaseSync(":memory:");
@@ -29,7 +31,22 @@ const EQUIPES = {
 const env = { EQUIPES, DB: { prepare: (sql) => stmt(sql), batch: async (l) => { for (const s of l) await s.run(); } }, ONDE_DEV: "1", ADMIN_MOT_DE_PASSE: "admin" };
 const ROOT = new URL("./public/", import.meta.url).pathname;
 const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png" };
-const port = Number(process.argv[2] || 8787);
+const port = Number(process.argv.find((a) => /^\d+$/.test(a)) || 8787);
+
+// --demo : 30 jours de statistiques fictives, pour voir la page /admin (jamais en production)
+if (process.argv.includes("--demo")) {
+  await ensureStatsTables(env.DB);
+  let n = 0;
+  for (let d = 29; d >= 0; d--) {
+    const users = Math.round(8 + (29 - d) * 1.6 + Math.sin(d) * 4);
+    for (let u = 0; u < users; u++) {
+      const id = `demo-${u}`, os = u % 3 ? "Windows" : "Mac", lang = u % 4 ? "fr" : "en", v = u % 5 ? "0.5.1" : "0.5.0";
+      sqlite.prepare("INSERT OR IGNORE INTO stats_jours VALUES (?, ?, ?, ?, ?)").run(daysAgo(d), id, v, os, lang);
+      if (sqlite.prepare("INSERT OR IGNORE INTO stats_installations VALUES (?, ?, ?, ?, ?, ?)").run(id, daysAgo(d), daysAgo(d), v, os, lang).changes) n++;
+    }
+  }
+  console.log(`Statistiques de démonstration : ${n} installations fictives`);
+}
 
 createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${port}`);
@@ -39,6 +56,7 @@ createServer(async (req, res) => {
   const body = chunks.length ? Buffer.concat(chunks) : undefined;
   const request = new Request(url, { method: req.method, headers: { ...req.headers, "CF-Connecting-IP": "127.0.0.1" }, body: ["GET", "HEAD"].includes(req.method) ? undefined : body });
   const m = /^\/api\/(compte|equipe|admin|fichier-equipe)(?:\/(.*))?$/.exec(url.pathname);
+  if (url.pathname === "/api/stats" && req.method === "POST") { const r = await stats.onRequestPost({ request, env }); res.writeHead(r.status, cors); res.end(await r.text()); return; }
   let response;
   if (m) {
     const params = { chemin: (m[2] || "").split("/").filter(Boolean) };

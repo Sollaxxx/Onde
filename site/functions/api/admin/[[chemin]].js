@@ -1,4 +1,5 @@
 // Administration d'Onde Équipe (réservée à l'équipe Onde, mot de passe ADMIN_MOT_DE_PASSE) : /api/admin/…
+//   GET    stats                                     → utilisation anonyme de l'application (utilisateurs actifs…)
 //   GET    equipes                                   → toutes les équipes + chiffres
 //   POST   equipes      { name, plan, seats?, storageGb?, status, trialDays?, ownerEmail, note?, lang? }
 //   GET    equipes/:id                               → détail (membres, invitations, note)
@@ -9,6 +10,7 @@
 //   DELETE equipes/:id/membres/:compte
 //   POST   equipes/:id/membres/:compte { role }
 import { checkAdmin, json } from "../../../lib/onde.js";
+import { ensureStatsTables, summary } from "../../../lib/stats.js";
 import {
   DAY, EMAIL, FORFAITS, ROLES, STATUTS, body, clip, ensureEquipeTables, fail, iso, invite, route, teamDetails, teamView,
 } from "../../../lib/equipe.js";
@@ -22,6 +24,7 @@ export async function onRequest(ctx) {
 }
 
 const ROUTES = [
+  ["GET", ["stats"], stats],
   ["GET", ["equipes"], liste],
   ["POST", ["equipes"], creer],
   ["GET", ["equipes", ":id"], equipe(detail)],
@@ -141,4 +144,9 @@ async function changerRole({ request, env }, { compte }, team) {
   if (!ROLES.has(role)) return fail(request, "requete-invalide");
   await env.DB.prepare("UPDATE membres SET role = ?1 WHERE team_id = ?2 AND account_id = ?3").bind(role, team.id, compte).run();
   return json({ ok: true });
+}
+
+async function stats({ env }) {
+  await ensureStatsTables(env.DB);
+  return json({ ok: true, stats: await summary(env.DB, 30) });
 }

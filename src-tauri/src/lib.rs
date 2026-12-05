@@ -536,6 +536,32 @@ async fn site_switch(key: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Signal d'utilisation anonyme (au plus une fois par jour, désactivable dans les Réglages) :
+/// identifiant aléatoire de l'installation, version, système et langue. Rien d'autre.
+#[tauri::command]
+async fn send_stats(app: AppHandle, id: String, lang: String) -> Result<(), String> {
+    if id.len() != 36 || !id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+        return Err("identifiant invalide".into());
+    }
+    let body = serde_json::json!({
+        "id": id,
+        "version": app.package_info().version.to_string(),
+        "os": format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
+        "lang": if lang == "en" { "en" } else { "fr" },
+    })
+    .to_string();
+    let client = http()?;
+    let res = site_request(|site| {
+        client
+            .post(format!("{site}/api/stats"))
+            .header("Content-Type", "application/json")
+            .body(body.clone())
+            .timeout(Duration::from_secs(10))
+    })
+    .await?;
+    if res.status().is_success() { Ok(()) } else { Err(format!("réponse {}", res.status())) }
+}
+
 /// Les comptes (Onde Équipe) sont-ils ouverts ? Tant que non, la section Compte reste cachée.
 #[tauri::command]
 async fn accounts_open() -> bool {
@@ -864,7 +890,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_catalog, library_dir, default_library_dir, set_library_dir, ensure_local, drag_icon_path, send_feedback, premiere_status, install_premiere_panel, resolve_status, install_resolve_panel, contributions_open, read_audio, send_contribution, mark_dragged, cleanup_info, set_cleanup_days, local_sounds, accounts_open, compte::account_api, compte::account_signed_in, compte::team_upload, compte::team_present, compte::team_file, perso::get_user_dirs, perso::add_user_dir, perso::remove_user_dir, perso::scan_user_sounds, perso::analyze_user_sounds])
+        .invoke_handler(tauri::generate_handler![get_catalog, library_dir, default_library_dir, set_library_dir, ensure_local, drag_icon_path, send_feedback, premiere_status, install_premiere_panel, resolve_status, install_resolve_panel, contributions_open, read_audio, send_contribution, mark_dragged, cleanup_info, set_cleanup_days, local_sounds, accounts_open, send_stats, compte::account_api, compte::account_signed_in, compte::team_upload, compte::team_present, compte::team_file, perso::get_user_dirs, perso::add_user_dir, perso::remove_user_dir, perso::scan_user_sounds, perso::analyze_user_sounds])
         .run(tauri::generate_context!())
         .expect("Onde n'a pas pu démarrer");
 }

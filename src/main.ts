@@ -44,6 +44,7 @@ const state = {
   playingId: null as string | null,
   theme: store.get<Theme>("onde.theme", "clair"),
   compact: false,
+  stats: store.get<boolean>("onde.stats", true), // signal d'utilisation anonyme (une fois par jour)
   favs: new Set(store.get<string[]>("onde.favoris", [])),
   recents: store.get<string[]>("onde.recents", []),
   libDir: "",
@@ -321,6 +322,12 @@ function settingsScreen(): string {
         <div class="set-row">
           <div><b>Onde ${esc(state.version)} · ${t("bêta")}</b><span>${t("Chaque mise à jour est signée par l'équipe Onde. Les nouveaux sons arriveront sans mise à jour de l'application.")}</span></div>
           <button class="secondary strong" data-act="check-update">${t("Rechercher une mise à jour")}</button>
+        </div>
+        <div class="set-row">
+          <div><b>${t("Statistiques anonymes")}</b><span>${t("Une fois par jour, Onde signale qu'il est utilisé, avec sa version, le système et la langue. Aucun nom, aucun e-mail, aucune liste des sons écoutés. Ça nous aide à savoir combien de personnes utilisent Onde.")}</span></div>
+          <div class="segmented" role="radiogroup" aria-label="${t("Statistiques anonymes")}">
+            ${([[true, t("Activées")], [false, t("Désactivées")]] as const).map(([v, l]) => `<button role="radio" data-act="stats-set" data-value="${v}" aria-checked="${state.stats === v}">${l}</button>`).join("")}
+          </div>
         </div>
       </section>
 
@@ -968,6 +975,7 @@ root.addEventListener("click", async (e) => {
       }
       return;
     }
+    case "stats-set": state.stats = el.closest<HTMLElement>("[data-value]")!.dataset.value === "true"; store.set("onde.stats", state.stats); render(); return;
     case "more": state.limit += 300; render(); return;
     case "source": {
       const s = byId(state.selId);
@@ -1314,6 +1322,17 @@ window.addEventListener("keydown", (e) => {
 
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (state.theme === "systeme") render(); });
 
+// ---------- Statistiques anonymes ----------
+/** Au plus un signal par jour : identifiant aléatoire de cette installation (créé une fois), version, système, langue. */
+function sendDailyStats(): void {
+  if (!state.stats || !api.inTauri) return;
+  const day = new Date().toISOString().slice(0, 10);
+  if (store.get("onde.stats.jour", "") === day) return;
+  let id = store.get<string>("onde.installation", "");
+  if (!/^[0-9a-f-]{36}$/.test(id)) { id = crypto.randomUUID(); store.set("onde.installation", id); }
+  void api.sendStats(id).then(() => store.set("onde.stats.jour", day)).catch(() => { /* hors ligne : on réessaiera au prochain lancement */ });
+}
+
 // ---------- Démarrage ----------
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
@@ -1380,6 +1399,7 @@ async function start(): Promise<void> {
   store.set("onde.versionVue", state.version);
   if (state.news) render();
   void loadPerso();
+  sendDailyStats();
   void teams.locate().then(() => render());
   void account.init().then(() => { if (state.screen === "reglages") render(); });
   void api.contributionsOpen().then((open) => { state.contribOpen = open; if (open) render(); });

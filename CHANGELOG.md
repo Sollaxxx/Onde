@@ -2,6 +2,12 @@
 
 Chaque version commence par une phrase de résumé : c'est elle qui s'affiche dans le bandeau de mise à jour.
 
+## 0.5.1
+
+Statistiques anonymes d'utilisation, pour savoir combien de personnes utilisent Onde.
+
+- **Statistiques anonymes** : une fois par jour, Onde signale qu'il est utilisé, avec sa version, le système et la langue. Aucun nom, aucun e-mail, aucune liste des sons écoutés. Vous pouvez les couper dans Réglages → Mises à jour → Statistiques anonymes.
+
 ## 0.5.0
 
 Onde parle anglais, et arrive dans DaVinci Resolve.

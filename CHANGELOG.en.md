@@ -2,6 +2,12 @@
 
 English version of CHANGELOG.md, shown in the app when the interface is in English. Same headings, same version numbers.
 
+## 0.5.1
+
+Anonymous usage statistics, to know how many people use Onde.
+
+- **Anonymous statistics**: once a day, Onde reports that it's being used, with its version, system and language. No name, no email, no list of the sounds you play. You can turn them off in Settings → Updates → Anonymous statistics.
+
 ## 0.5.0
 
 Onde speaks English, and comes to DaVinci Resolve.

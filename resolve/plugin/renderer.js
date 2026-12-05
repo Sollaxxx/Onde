@@ -568,7 +568,11 @@
     "Où chercher": "Where to search",
     "Toute la bibliothèque": "Whole library",
     "Mode testeur activé : la section Compte est visible.": "Tester mode on: the Account section is visible.",
-    "Mode testeur désactivé.": "Tester mode off."
+    "Mode testeur désactivé.": "Tester mode off.",
+    "Statistiques anonymes": "Anonymous statistics",
+    "Une fois par jour, Onde signale qu'il est utilisé, avec sa version, le système et la langue. Aucun nom, aucun e-mail, aucune liste des sons écoutés. Ça nous aide à savoir combien de personnes utilisent Onde.": "Once a day, Onde reports that it's being used, with its version, system and language. No name, no email, no list of the sounds you play. It helps us know how many people use Onde.",
+    "Activées": "On",
+    "Désactivées": "Off"
     // ---------- fin des traductions
   };
 
