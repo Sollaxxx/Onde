@@ -488,3 +488,6 @@ button { cursor: pointer; }
 .eq-actions .secondary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; }
 .nav-note { margin: 0 10px 6px; }
 b.pl-name { display: block; }
+
+/* Lignes hors de l'écran : le navigateur ne les dessine pas tant qu'on n'y fait pas défiler */
+.list > .row { content-visibility: auto; contain-intrinsic-size: auto 58px; }

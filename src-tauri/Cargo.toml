@@ -25,3 +25,11 @@ symphonia = { version = "0.5.5", default-features = false, features = ["wav", "a
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"
+
+# Application plus légère et plus rapide : optimisation sur tout le programme d'un bloc,
+# symboles de débogage retirés (fichier plus petit, moins de mémoire au chargement).
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+strip = true
